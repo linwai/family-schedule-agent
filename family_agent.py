@@ -240,4 +240,43 @@ def import_ics_url(ics_url: str, color_id: str = "10") -> str:
         location = str(component.get("location", ""))
         description = str(component.get("description", ""))
 
-        if isinstance(dt
+        if isinstance(dtstart, datetime.datetime):
+            start_body = {"dateTime": dtstart.isoformat(), "timeZone": TIMEZONE}
+            end_body = {"dateTime": dtend.isoformat(), "timeZone": TIMEZONE}
+        else:
+            start_body = {"date": dtstart.isoformat()}
+            end_body = {"date": dtend.isoformat()}
+
+        event = {
+            "summary": summary,
+            "location": location,
+            "description": description,
+            "start": start_body,
+            "end": end_body,
+        }
+        if color_id:
+            event["colorId"] = str(color_id)
+        service.events().insert(calendarId=CALENDAR_ID, body=event).execute()
+        count += 1
+
+    return f"Successfully imported {count} event(s) from {ics_url}."
+
+
+def check_travel_time(origin: str, destination: str) -> str:
+    """Estimates driving time (in minutes) between two locations using saved family spots. Returns estimated minutes or notes if the pair isn't saved yet."""
+    o_low, d_low = origin.lower(), destination.lower()
+
+    o_key = next((k for k, v in SAVED_LOCATIONS.items() if k in o_low or v.lower() in o_low), None)
+    d_key = next((k for k, v in SAVED_LOCATIONS.items() if k in d_low or v.lower() in d_low), None)
+
+    if o_key and d_key:
+        if o_key == d_key:
+            return f"Same location ({o_key}): ~0 minutes drive."
+        mins = DRIVE_TIMES_MINUTES.get((o_key, d_key)) or DRIVE_TIMES_MINUTES.get((d_key, o_key))
+        if mins is not None:
+            return f"Estimated drive from {o_key} to {d_key}: ~{mins} minutes."
+
+    return (
+        f"Exact drive time between '{origin}' and '{destination}' is not in SAVED_LOCATIONS yet. "
+        "Use a conservative ~25-minute buffer when checking for tight back-to-back events."
+    )
