@@ -85,4 +85,51 @@ with st.expander("📎 Upload a flyer, screenshot, or PDF"):
     uploaded_file = st.file_uploader(
         "Take a photo or choose a file",
         type=["png", "jpg", "jpeg", "webp", "pdf"],
-        label_visibility
+        label_visibility="collapsed",
+    )
+    if uploaded_file is not None:
+        if uploaded_file.type.startswith("image/"):
+            st.image(uploaded_file, caption=uploaded_file.name, width=250)
+        else:
+            st.caption(f"Attached PDF: {uploaded_file.name}")
+
+# Render previous messages
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
+
+# Chat input pinned to the bottom of the page
+chat_prompt = st.chat_input("Ask about the family schedule or describe the uploaded flyer...")
+prompt = triggered_prompt or chat_prompt
+
+if prompt:
+    # Show a clean label in chat if triggered by the sidebar button
+    file_to_send = None
+    if triggered_prompt:
+        display_text = "📋 *This Week's Briefing*"
+    else:
+        display_text = prompt
+        if uploaded_file is not None and uploaded_file.file_id != st.session_state.last_uploaded_file_id:
+            file_bytes = uploaded_file.getvalue()
+            file_to_send = types.Part.from_bytes(
+                data=file_bytes,
+                mime_type=uploaded_file.type,
+            )
+            st.session_state.last_uploaded_file_id = uploaded_file.file_id
+            display_text = f"📎 *Attached: {uploaded_file.name}*\n\n{prompt}"
+
+    st.session_state.messages.append({"role": "user", "content": display_text})
+    with st.chat_message("user"):
+        st.markdown(display_text)
+
+    with st.chat_message("assistant"):
+        with st.spinner("Reading and checking calendar..."):
+            try:
+                content = [file_to_send, prompt] if file_to_send is not None else prompt
+                response = st.session_state.chat.send_message(content)
+                reply = response.text
+            except Exception as e:
+                reply = f"Temporary error—please try again in a moment. ({e})"
+        st.markdown(reply)
+
+    st.session_state.messages.append({"role": "assistant", "content": reply})
