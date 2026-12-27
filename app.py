@@ -60,6 +60,22 @@ if "messages" not in st.session_state:
 if "last_uploaded_file_id" not in st.session_state:
     st.session_state.last_uploaded_file_id = None
 
+# Sidebar with Morning Digest / Weekly Briefing button
+triggered_prompt = None
+with st.sidebar:
+    st.header("Quick Actions")
+    if st.button("📋 This Week's Briefing", use_container_width=True):
+        today = datetime.datetime.now(ZoneInfo(TIMEZONE)).date()
+        end_day = today + datetime.timedelta(days=6)
+        triggered_prompt = (
+            f"Call `list_events_range` from {today.isoformat()} to {end_day.isoformat()} "
+            "and give me a clear 7-day Family Briefing organized day by day. Include:\n"
+            "- Time, title, and location for each event\n"
+            "- Ownership based on `color_id`: '4' = 🦩 Jen, '9' = 🫐 Me, '10' = 🌿 Both/Family (label others as Unassigned)\n"
+            "- A **⚠️ Missing Locations** section listing any events without a location\n"
+            "- A **⏱️ Tight Buffers & Overlaps** section flagging any events that overlap or are within 20 minutes of each other"
+        )
+
 # File uploader for flyers, screenshots, and PDFs
 with st.expander("📎 Upload a flyer, screenshot, or PDF"):
     uploaded_file = st.file_uploader(
@@ -79,18 +95,24 @@ for msg in st.session_state.messages:
         st.markdown(msg["content"])
 
 # Chat input pinned to the bottom of the page
-if prompt := st.chat_input("Ask about the family schedule or describe the uploaded flyer..."):
-    # Attach the uploaded file only once (so follow-up questions don't re-send it)
+chat_prompt = st.chat_input("Ask about the family schedule or describe the uploaded flyer...")
+prompt = triggered_prompt or chat_prompt
+
+if prompt:
+    # Show a clean label in chat if triggered by the sidebar button
     file_to_send = None
-    display_text = prompt
-    if uploaded_file is not None and uploaded_file.file_id != st.session_state.last_uploaded_file_id:
-        file_bytes = uploaded_file.getvalue()
-        file_to_send = types.Part.from_bytes(
-            data=file_bytes,
-            mime_type=uploaded_file.type,
-        )
-        st.session_state.last_uploaded_file_id = uploaded_file.file_id
-        display_text = f"📎 *Attached: {uploaded_file.name}*\n\n{prompt}"
+    if triggered_prompt:
+        display_text = "📋 *This Week's Briefing*"
+    else:
+        display_text = prompt
+        if uploaded_file is not None and uploaded_file.file_id != st.session_state.last_uploaded_file_id:
+            file_bytes = uploaded_file.getvalue()
+            file_to_send = types.Part.from_bytes(
+                data=file_bytes,
+                mime_type=uploaded_file.type,
+            )
+            st.session_state.last_uploaded_file_id = uploaded_file.file_id
+            display_text = f"📎 *Attached: {uploaded_file.name}*\n\n{prompt}"
 
     st.session_state.messages.append({"role": "user", "content": display_text})
     with st.chat_message("user"):
