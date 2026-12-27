@@ -1,4 +1,5 @@
 import datetime
+from zoneinfo import ZoneInfo
 import streamlit as st
 from google import genai
 from google.genai import types
@@ -19,7 +20,7 @@ st.title("📅 Family Schedule Agent")
 # Keep the Gemini chat session and visible message history alive across reruns
 if "chat" not in st.session_state:
     st.session_state.client = genai.Client()  # Keeps client alive
-    today_str = datetime.datetime.now().strftime("%A, %B %d, %Y")
+    today_str = datetime.datetime.now(ZoneInfo(TIMEZONE)).strftime("%A, %B %d, %Y")
     system_instruction = f"""
 You are a Family Schedule Coordinator AI. Today is {today_str} ({TIMEZONE}).
 Your job is to manage the family's Google Calendar using your tools:
