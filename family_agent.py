@@ -1,7 +1,9 @@
 import datetime
 import json
 import os
+import smtplib
 import urllib.request
+from email.mime.text import MIMEText
 from icalendar import Calendar
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -280,3 +282,35 @@ def check_travel_time(origin: str, destination: str) -> str:
         f"Exact drive time between '{origin}' and '{destination}' is not in SAVED_LOCATIONS yet. "
         "Use a conservative ~25-minute buffer when checking for tight back-to-back events."
     )
+
+def send_email(to_email: str, subject: str, body: str) -> str:
+    """Sends an email recap or schedule summary via Gmail SMTP. Uses GMAIL_USER and GMAIL_APP_PASSWORD from Streamlit Secrets or environment variables."""
+    gmail_user = os.environ.get("GMAIL_USER")
+    gmail_password = os.environ.get("GMAIL_APP_PASSWORD")
+
+    if not gmail_user or not gmail_password:
+        try:
+            import streamlit as st
+            gmail_user = gmail_user or st.secrets.get("GMAIL_USER")
+            gmail_password = gmail_password or st.secrets.get("GMAIL_APP_PASSWORD")
+        except Exception:
+            pass
+
+    if not gmail_user or not gmail_password:
+        return (
+            "Email is not configured yet: please add GMAIL_USER and GMAIL_APP_PASSWORD "
+            "to your Streamlit Cloud Secrets."
+        )
+
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["Subject"] = subject
+    msg["From"] = gmail_user
+    msg["To"] = to_email.strip()
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+            server.login(gmail_user, gmail_password)
+            server.sendmail(gmail_user, [to_email.strip()], msg.as_string())
+        return f"Successfully sent email '{subject}' to {to_email}."
+    except Exception as e:
+        return f"Failed to send email to {to_email}: {e}"

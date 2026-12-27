@@ -13,6 +13,7 @@ from family_agent import (
     read_sheet,
     import_ics_url,
     check_travel_time,
+    send_email,
 )
 
 st.set_page_config(page_title="Family Schedule Agent", page_icon="📅")
@@ -37,6 +38,7 @@ Your job is to manage the family's Google Calendar using your tools:
 7. When the user uploads an image or PDF (school flyer, camp schedule, invite, screenshot), read all dates, times, and locations carefully. Summarize what you found and either ask for confirmation before creating multiple events or create them right away if the user explicitly asked you to.
 8. When the user asks for a recurring event (practices, lessons, tutoring, etc.), pass an RFC5545 RRULE string to the `recurrence` parameter of `create_event` (e.g., `RRULE:FREQ=WEEKLY;BYDAY=TU,TH`).
 9. Whenever checking for overlaps or tight gaps between back-to-back events that have locations, call `check_travel_time` to verify whether the gap between events is enough to make the drive on time. Warn the user clearly if the gap is shorter than the estimated drive time.
+10. When the user asks to email a recap or schedule summary, use `send_email` with a clear subject and plain-text body. Known family emails: Jen = `jennifer.lyg@gmail.com`.
 """
     st.session_state.chat = st.session_state.client.chats.create(
         model="gemini-3.5-flash-lite",
@@ -51,6 +53,7 @@ Your job is to manage the family's Google Calendar using your tools:
                 read_sheet,
                 import_ics_url,
                 check_travel_time,
+                send_email,
             ],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(
                 maximum_remote_calls=30
@@ -66,11 +69,14 @@ if "last_uploaded_file_id" not in st.session_state:
 
 # Sidebar with Morning Digest / Weekly Briefing button
 triggered_prompt = None
+triggered_label = None
+today = datetime.datetime.now(ZoneInfo(TIMEZONE)).date()
+
 with st.sidebar:
     st.header("Quick Actions")
     if st.button("📋 This Week's Briefing", use_container_width=True):
-        today = datetime.datetime.now(ZoneInfo(TIMEZONE)).date()
         end_day = today + datetime.timedelta(days=6)
+        triggered_label = "📋 *This Week's Briefing*"
         triggered_prompt = (
             f"Call `list_events_range` from {today.isoformat()} to {end_day.isoformat()} "
             "and give me a clear 7-day Family Briefing organized day by day. Include:\n"
@@ -98,15 +104,44 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
+# Quick-action prompt buttons above the chat box
+col1, col2, col3, col4 = st.columns(4)
+with col1:
+    if st.button("Today", use_container_width=True):
+        triggered_label = "Today's schedule"
+        triggered_prompt = f"Show me today's schedule ({today.isoformat()}) with times and locations."
+with col2:
+    if st.button("Tomorrow", use_container_width=True):
+        tomorrow = today + datetime.timedelta(days=1)
+        triggered_label = "Tomorrow's schedule"
+        triggered_prompt = f"Show me tomorrow's schedule ({tomorrow.isoformat()}) with times and locations."
+with col3:
+    if st.button("This Weekend", use_container_width=True):
+        days_until_sat = (5 - today.weekday()) % 7
+        sat = today + datetime.timedelta(days=days_until_sat)
+        sun = sat + datetime.timedelta(days=1)
+        triggered_label = "This weekend's schedule"
+        triggered_prompt = (
+            f"Call `list_events_range` from {sat.isoformat()} to {sun.isoformat()} "
+            "and summarize this weekend's schedule (Saturday and Sunday)."
+        )
+with col4:
+    if st.button("Check Conflicts", use_container_width=True):
+        end_day = today + datetime.timedelta(days=6)
+        triggered_label = "Check next 7 days for conflicts"
+        triggered_prompt = (
+            f"Call `list_events_range` from {today.isoformat()} to {end_day.isoformat()} "
+            "and check for any overlapping events or tight drive-time gaps between back-to-back events using `check_travel_time`."
+        )
+
 # Chat input pinned to the bottom of the page
 chat_prompt = st.chat_input("Ask about the family schedule or describe the uploaded flyer...")
 prompt = triggered_prompt or chat_prompt
 
 if prompt:
-    # Show a clean label in chat if triggered by the sidebar button
     file_to_send = None
     if triggered_prompt:
-        display_text = "📋 *This Week's Briefing*"
+        display_text = triggered_label or prompt
     else:
         display_text = prompt
         if uploaded_file is not None and uploaded_file.file_id != st.session_state.last_uploaded_file_id:
