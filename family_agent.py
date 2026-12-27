@@ -136,3 +136,90 @@ def create_event(
         event["colorId"] = str(color_id)
     created = service.events().insert(calendarId=CALENDAR_ID, body=event).execute()
     return f"Successfully created '{created['summary']}' at {start_iso} (id: {created['id']}, color: {color_id or 'default'})."
+
+def update_event(
+    event_id: str,
+    summary: str = "",
+    start_iso: str = "",
+    end_iso: str = "",
+    location: str = "",
+    description: str = "",
+    color_id: str = "",
+) -> str:
+    """Updates an existing calendar event by ID. Only provided non-empty fields are changed."""
+    service = get_calendar_service()
+    event = service.events().get(calendarId=CALENDAR_ID, eventId=event_id).execute()
+    if summary:
+        event["summary"] = summary
+    if start_iso:
+        event["start"] = {"dateTime": start_iso, "timeZone": TIMEZONE}
+    if end_iso:
+        event["end"] = {"dateTime": end_iso, "timeZone": TIMEZONE}
+    if location:
+        event["location"] = location
+    if description:
+        event["description"] = description
+    if color_id:
+        event["colorId"] = str(color_id)
+    updated = service.events().update(
+        calendarId=CALENDAR_ID, eventId=event_id, body=event
+    ).execute()
+    return f"Successfully updated '{updated.get('summary', '')}' (id: {updated['id']})."
+
+
+def delete_event(event_id: str) -> str:
+    """Deletes a calendar event by ID."""
+    service = get_calendar_service()
+    service.events().delete(calendarId=CALENDAR_ID, eventId=event_id).execute()
+    return f"Successfully deleted event (id: {event_id})."
+
+
+def read_sheet(spreadsheet_id: str, range_name: str = "A1:Z100") -> list[list[str]]:
+    """Reads values from a Google Sheet by spreadsheet ID and A1 range."""
+    creds = get_calendar_service()._http.credentials
+    sheets_service = build("sheets", "v4", credentials=creds)
+    result = (
+        sheets_service.spreadsheets()
+        .values()
+        .get(spreadsheetId=spreadsheet_id, range=range_name)
+        .execute()
+    )
+    return result.get("values", [])
+
+
+def import_ics_url(ics_url: str, color_id: str = "10") -> str:
+    """Fetches an .ics calendar URL and imports its events into Google Calendar."""
+    service = get_calendar_service()
+    with urllib.request.urlopen(ics_url) as resp:
+        cal = Calendar.from_ical(resp.read())
+
+    count = 0
+    for component in cal.walk():
+        if component.name != "VEVENT":
+            continue
+        summary = str(component.get("summary", "(No title)"))
+        dtstart = component.get("dtstart").dt
+        dtend = component.get("dtend").dt if component.get("dtend") else dtstart
+        location = str(component.get("location", ""))
+        description = str(component.get("description", ""))
+
+        if isinstance(dtstart, datetime.datetime):
+            start_body = {"dateTime": dtstart.isoformat(), "timeZone": TIMEZONE}
+            end_body = {"dateTime": dtend.isoformat(), "timeZone": TIMEZONE}
+        else:
+            start_body = {"date": dtstart.isoformat()}
+            end_body = {"date": dtend.isoformat()}
+
+        event = {
+            "summary": summary,
+            "location": location,
+            "description": description,
+            "start": start_body,
+            "end": end_body,
+        }
+        if color_id:
+            event["colorId"] = str(color_id)
+        service.events().insert(calendarId=CALENDAR_ID, body=event).execute()
+        count += 1
+
+    return f"Successfully imported {count} event(s) from {ics_url}."
