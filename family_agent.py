@@ -122,8 +122,9 @@ def create_event(
     location: str = "",
     description: str = "",
     color_id: str = "",
+    attendees: list[str] | None = None,
 ) -> str:
-    """Creates a calendar event. start_iso and end_iso must be RFC3339 format (e.g. 2026-12-22T16:00:00). Optional color_id: '4' (Jen), '9' (Me), '10' (Both)."""
+    """Creates a calendar event. start_iso and end_iso must be RFC3339 format (e.g. 2026-12-22T16:00:00). Optional color_id: '4' (Jen), '9' (Me), '10' (Both). Optional attendees: list of guest email addresses to invite."""
     service = get_calendar_service()
     event = {
         "summary": summary,
@@ -134,8 +135,16 @@ def create_event(
     }
     if color_id:
         event["colorId"] = str(color_id)
-    created = service.events().insert(calendarId=CALENDAR_ID, body=event).execute()
-    return f"Successfully created '{created['summary']}' at {start_iso} (id: {created['id']}, color: {color_id or 'default'})."
+    if attendees:
+        event["attendees"] = [{"email": email.strip()} for email in attendees if email.strip()]
+
+    created = service.events().insert(
+        calendarId=CALENDAR_ID,
+        body=event,
+        sendUpdates="all" if attendees else "none",
+    ).execute()
+    return f"Successfully created '{created['summary']}' at {start_iso} (id: {created['id']}, color: {color_id or 'default'}, invited: {attendees or []})."
+
 
 def update_event(
     event_id: str,
@@ -145,8 +154,9 @@ def update_event(
     location: str = "",
     description: str = "",
     color_id: str = "",
+    attendees: list[str] | None = None,
 ) -> str:
-    """Updates an existing calendar event by ID. Only provided non-empty fields are changed."""
+    """Updates an existing calendar event by ID. Only provided non-empty fields are changed. Pass attendees (list of emails) to add/update guests and send calendar invites."""
     service = get_calendar_service()
     event = service.events().get(calendarId=CALENDAR_ID, eventId=event_id).execute()
     if summary:
@@ -161,11 +171,21 @@ def update_event(
         event["description"] = description
     if color_id:
         event["colorId"] = str(color_id)
-    updated = service.events().update(
-        calendarId=CALENDAR_ID, eventId=event_id, body=event
-    ).execute()
-    return f"Successfully updated '{updated.get('summary', '')}' (id: {updated['id']})."
+    if attendees:
+        existing = {a["email"].lower(): a for a in event.get("attendees", []) if "email" in a}
+        for email in attendees:
+            clean = email.strip()
+            if clean and clean.lower() not in existing:
+                existing[clean.lower()] = {"email": clean}
+        event["attendees"] = list(existing.values())
 
+    updated = service.events().update(
+        calendarId=CALENDAR_ID,
+        eventId=event_id,
+        body=event,
+        sendUpdates="all" if attendees else "none",
+    ).execute()
+    return f"Successfully updated '{updated.get('summary', '')}' (id: {updated['id']}, invited: {attendees or []})."
 
 def delete_event(event_id: str) -> str:
     """Deletes a calendar event by ID."""
