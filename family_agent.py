@@ -18,6 +18,15 @@ SCOPES = [
 CALENDAR_ID = "primary"  # Replace with your shared Family Calendar ID later
 TIMEZONE = "America/Chicago"
 
+# --- Saved Locations for Quick Travel-Time Lookups ---
+SAVED_LOCATIONS = {
+    "home": "2635 Oak Ave, Northbrook, IL 60062",
+}
+
+# Symmetric drive-time matrix (minutes) between frequent spots.
+# Add pairs here later as you want custom estimates.
+DRIVE_TIMES_MINUTES = {}
+
 
 # --- 1. Google Calendar Authentication ---
 def get_calendar_service():
@@ -123,8 +132,9 @@ def create_event(
     description: str = "",
     color_id: str = "",
     attendees: list[str] | None = None,
+    recurrence: str = "",
 ) -> str:
-    """Creates a calendar event. start_iso and end_iso must be RFC3339 format (e.g. 2026-12-22T16:00:00). Optional color_id: '4' (Jen), '9' (Me), '10' (Both). Optional attendees: list of guest email addresses to invite."""
+    """Creates a calendar event (single or recurring). start_iso and end_iso must be RFC3339 format (e.g. 2026-12-22T16:00:00). Optional color_id: '4' (Jen), '9' (Me), '10' (Both). Optional attendees: list of guest emails. Optional recurrence: RFC5545 RRULE string (e.g. 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH' or 'RRULE:FREQ=WEEKLY;COUNT=6')."""
     service = get_calendar_service()
     event = {
         "summary": summary,
@@ -137,13 +147,19 @@ def create_event(
         event["colorId"] = str(color_id)
     if attendees:
         event["attendees"] = [{"email": email.strip()} for email in attendees if email.strip()]
+    if recurrence:
+        rule = recurrence.strip()
+        if not rule.upper().startswith("RRULE:"):
+            rule = f"RRULE:{rule}"
+        event["recurrence"] = [rule]
 
     created = service.events().insert(
         calendarId=CALENDAR_ID,
         body=event,
         sendUpdates="all" if attendees else "none",
     ).execute()
-    return f"Successfully created '{created['summary']}' at {start_iso} (id: {created['id']}, color: {color_id or 'default'}, invited: {attendees or []})."
+    rec_note = f", recurrence: {recurrence}" if recurrence else ""
+    return f"Successfully created '{created['summary']}' at {start_iso} (id: {created['id']}, color: {color_id or 'default'}, invited: {attendees or []}{rec_note})."
 
 
 def update_event(
@@ -187,6 +203,7 @@ def update_event(
     ).execute()
     return f"Successfully updated '{updated.get('summary', '')}' (id: {updated['id']}, invited: {attendees or []})."
 
+
 def delete_event(event_id: str) -> str:
     """Deletes a calendar event by ID."""
     service = get_calendar_service()
@@ -223,23 +240,4 @@ def import_ics_url(ics_url: str, color_id: str = "10") -> str:
         location = str(component.get("location", ""))
         description = str(component.get("description", ""))
 
-        if isinstance(dtstart, datetime.datetime):
-            start_body = {"dateTime": dtstart.isoformat(), "timeZone": TIMEZONE}
-            end_body = {"dateTime": dtend.isoformat(), "timeZone": TIMEZONE}
-        else:
-            start_body = {"date": dtstart.isoformat()}
-            end_body = {"date": dtend.isoformat()}
-
-        event = {
-            "summary": summary,
-            "location": location,
-            "description": description,
-            "start": start_body,
-            "end": end_body,
-        }
-        if color_id:
-            event["colorId"] = str(color_id)
-        service.events().insert(calendarId=CALENDAR_ID, body=event).execute()
-        count += 1
-
-    return f"Successfully imported {count} event(s) from {ics_url}."
+        if isinstance(dt
